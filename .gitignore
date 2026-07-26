@@ -46,3 +46,15 @@ nosetests.xml
 coverage.xml
 *.cover
 .hypothesis/
+
+# Node
+node_modules/
+.next/
+out/
+build/
+*.log
+
+# SQLite
+*.db
+*.sqlite3
+backend/ecommerce.db

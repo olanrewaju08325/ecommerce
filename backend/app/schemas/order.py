@@ -3,15 +3,34 @@ from typing import List, Optional
 from uuid import UUID
 from datetime import datetime
 from decimal import Decimal
-from app.schemas.product import ProductSchema
+
+class ProductSimpleSchema(BaseModel):
+    id: UUID
+    name: str
+    base_price: Decimal
+    model_config = ConfigDict(from_attributes=True)
+
+class VariantSimpleSchema(BaseModel):
+    id: UUID
+    sku: Optional[str] = None
+    size: Optional[str] = None
+    color: Optional[str] = None
+    price_override: Optional[Decimal] = None
+    product: Optional[ProductSimpleSchema] = None
+    model_config = ConfigDict(from_attributes=True)
+
+class UserSimpleSchema(BaseModel):
+    id: UUID
+    full_name: Optional[str] = None
+    email: Optional[str] = None
+    model_config = ConfigDict(from_attributes=True)
 
 class OrderItemSchema(BaseModel):
     id: UUID
-    product_id: UUID
+    variant_id: UUID
     quantity: int
     unit_price: Decimal
-    product: ProductSchema
-    
+    variant: Optional[VariantSimpleSchema] = None
     model_config = ConfigDict(from_attributes=True)
 
 class OrderSchema(BaseModel):
@@ -23,9 +42,9 @@ class OrderSchema(BaseModel):
     payment_reference: Optional[str] = None
     created_at: datetime
     items: List[OrderItemSchema] = []
-    
+    user: Optional[UserSimpleSchema] = None
     model_config = ConfigDict(from_attributes=True)
 
 class CheckoutSchema(BaseModel):
     shipping_address: str
-    # Shipping method, etc. can be added here
+    coupon_code: Optional[str] = None

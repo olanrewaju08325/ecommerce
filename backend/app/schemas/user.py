@@ -20,6 +20,7 @@ class UserCreate(UserBase):
 class UserSchema(UserBase):
     id: UUID
     is_active: bool
+    is_superadmin: bool = False
     created_at: datetime
     roles: List[RoleSchema] = []
 

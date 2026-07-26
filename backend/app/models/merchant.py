@@ -1,5 +1,5 @@
 import sqlalchemy as sa
-from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, text, JSON
+from sqlalchemy import Column, String, Boolean, DateTime, ForeignKey, text, JSON, Numeric
 from sqlalchemy.dialects.postgresql import UUID, JSONB
 from sqlalchemy.orm import relationship
 from sqlalchemy.sql import func
@@ -14,7 +14,11 @@ class Merchant(Base):
     status = Column(String, default="active", nullable=False) # active, suspended, payment_required
     subscription_tier = Column(String, default="basic", nullable=False)
     bank_details = Column(JSONB, nullable=True) # {account_number, bank_name, account_holder}
+    shipping_fee_flat = Column(Numeric(10, 2), default=0.00, nullable=False)
+    vat_percentage = Column(Numeric(5, 2), default=7.50, nullable=False)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
+    health_score = Column(Numeric(5, 2), default=100.00, nullable=False)
+    settings = Column(JSONB, nullable=True, server_default=text("'{}'::jsonb"))
 
     api_keys = relationship("ApiKey", back_populates="merchant", cascade="all, delete-orphan")
 
@@ -27,6 +31,7 @@ class ApiKey(Base):
     key_hashed = Column(String, unique=True, index=True, nullable=False)
     label = Column(String, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    is_test_mode = Column(Boolean, default=False, nullable=False)
     scopes = Column(JSONB, nullable=True, server_default=text("'[]'::jsonb")) # e.g. ["read:products", "write:orders"]
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 

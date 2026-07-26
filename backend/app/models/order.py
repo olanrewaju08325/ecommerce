@@ -11,10 +11,16 @@ class Order(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
     merchant_id = Column(UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), nullable=False)
     user_id = Column(UUID(as_uuid=True), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
-    status = Column(String, default="pending", nullable=False) # pending, completed, cancelled
+    status = Column(String, default="pending", nullable=False) # pending, paid, processing, shipped, delivered, cancelled, refunded
     total_amount = Column(Numeric(10, 2), nullable=False)
+    vat_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
+    shipping_fee = Column(Numeric(10, 2), default=0.00, nullable=False)
+    refunded_amount = Column(Numeric(10, 2), default=0.00, nullable=False)
     shipping_address = Column(String, nullable=False)
     payment_reference = Column(String, unique=True, index=True, nullable=True)
+    is_test = Column(Boolean, default=False, nullable=False)
+    coupon_id = Column(UUID(as_uuid=True), ForeignKey("discount_codes.id", ondelete="SET NULL"), nullable=True)
+    internal_notes = Column(String, nullable=True)
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
@@ -28,12 +34,12 @@ class OrderItem(Base):
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
     merchant_id = Column(UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), nullable=False)
     order_id = Column(UUID(as_uuid=True), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
-    product_id = Column(UUID(as_uuid=True), ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    variant_id = Column(UUID(as_uuid=True), ForeignKey("product_variants.id", ondelete="CASCADE"), nullable=False)
     quantity = Column(Integer, nullable=False)
     unit_price = Column(Numeric(10, 2), nullable=False)
 
     order = relationship("Order", back_populates="items")
-    product = relationship("Product")
+    variant = relationship("ProductVariant")
 
 class Payment(Base):
     __tablename__ = "payments"
@@ -45,6 +51,7 @@ class Payment(Base):
     status = Column(String, nullable=False) # success, failed
     amount = Column(Numeric(10, 2), nullable=False)
     currency = Column(String, default="NGN", nullable=False)
+    is_test = Column(Boolean, default=False, nullable=False)
     paid_at = Column(DateTime(timezone=True), nullable=True)
     metadata_json = Column(JSONB, nullable=True)
 

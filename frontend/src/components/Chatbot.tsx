@@ -1,13 +1,20 @@
-'use client';
+"use client";
 
-import { useState } from 'react';
+import { useState } from "react";
+import { MessageSquare, X, Send, Sparkles } from "lucide-react";
 
 export default function Chatbot() {
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState<{role: 'user'|'bot', content: string}[]>([
-    { role: 'bot', content: 'Hi there! How can I help you today?' }
+  const [messages, setMessages] = useState<
+    { role: "user" | "bot"; content: string }[]
+  >([
+    {
+      role: "bot",
+      content:
+        "Hi there! I am the TradePilot AI assistant. How can I help you today?",
+    },
   ]);
-  const [input, setInput] = useState('');
+  const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
 
   const sendMessage = async (e: React.FormEvent) => {
@@ -15,20 +22,28 @@ export default function Chatbot() {
     if (!input.trim()) return;
 
     const userMsg = input.trim();
-    setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
-    setInput('');
+    setMessages((prev) => [...prev, { role: "user", content: userMsg }]);
+    setInput("");
     setLoading(true);
 
     try {
-      const res = await fetch(process.env.NEXT_PUBLIC_API_URL ? `${process.env.NEXT_PUBLIC_API_URL}/chatbot` : 'http://localhost:8000/chatbot', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: userMsg })
-      });
+      const res = await fetch(
+        process.env.NEXT_PUBLIC_API_URL
+          ? `${process.env.NEXT_PUBLIC_API_URL}/chatbot`
+          : "http://localhost:8000/chatbot",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ message: userMsg }),
+        },
+      );
       const data = await res.json();
-      setMessages(prev => [...prev, { role: 'bot', content: data.response }]);
-    } catch (err) {
-      setMessages(prev => [...prev, { role: 'bot', content: 'Oops! Something went wrong.' }]);
+      setMessages((prev) => [...prev, { role: "bot", content: data.response }]);
+    } catch {
+      setMessages((prev) => [
+        ...prev,
+        { role: "bot", content: "Oops! Something went wrong." },
+      ]);
     } finally {
       setLoading(false);
     }
@@ -36,41 +51,75 @@ export default function Chatbot() {
 
   return (
     <>
-      <button 
+      <button
         onClick={() => setIsOpen(true)}
-        className={`fixed bottom-6 right-6 bg-black text-white p-4 rounded-full shadow-lg hover:bg-neutral-800 transition-all ${isOpen ? 'hidden' : 'block'}`}
+        className={`fixed bottom-6 right-6 bg-indigo-600 text-white p-4 rounded-full shadow-xl shadow-indigo-600/30 hover:bg-indigo-700 hover:scale-105 active:scale-95 transition-all z-40 ${isOpen ? "hidden" : "flex"}`}
       >
-        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>
+        <MessageSquare className="w-6 h-6" />
       </button>
 
       {isOpen && (
-        <div className="fixed bottom-6 right-6 w-80 bg-white border border-neutral-200 rounded-xl shadow-2xl flex flex-col overflow-hidden z-50">
-          <div className="bg-black text-white px-4 py-3 flex justify-between items-center">
-            <h3 className="font-medium text-sm">Support Chat</h3>
-            <button onClick={() => setIsOpen(false)} className="text-neutral-400 hover:text-white">
-              <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>
+        <div className="fixed bottom-6 right-6 w-96 bg-white border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden z-50 animate-in slide-in-from-bottom-5">
+          <div className="bg-slate-900 text-white px-5 py-4 flex justify-between items-center relative overflow-hidden">
+            <div className="absolute top-0 right-0 p-16 bg-indigo-500/20 blur-[50px] rounded-full pointer-events-none"></div>
+            <div className="flex items-center gap-2 relative z-10">
+              <Sparkles className="w-5 h-5 text-indigo-400" />
+              <div>
+                <h3 className="font-bold text-sm tracking-wide">
+                  TradePilot Support
+                </h3>
+                <p className="text-xs text-slate-400">Powered by LLaMA 3.3</p>
+              </div>
+            </div>
+            <button
+              onClick={() => setIsOpen(false)}
+              className="text-slate-400 hover:text-white transition-colors relative z-10 p-1"
+            >
+              <X className="w-5 h-5" />
             </button>
           </div>
-          
-          <div className="flex-1 p-4 overflow-y-auto min-h-64 max-h-96 flex flex-col gap-3 bg-neutral-50 text-sm">
+
+          <div className="flex-1 p-5 overflow-y-auto h-96 flex flex-col gap-4 bg-slate-50 text-sm">
             {messages.map((msg, i) => (
-              <div key={i} className={`max-w-[85%] p-3 rounded-lg ${msg.role === 'user' ? 'bg-black text-white self-end rounded-tr-none' : 'bg-white border border-neutral-200 text-neutral-800 self-start rounded-tl-none'}`}>
+              <div
+                key={i}
+                className={`max-w-[85%] p-3.5 rounded-2xl ${msg.role === "user" ? "bg-indigo-600 text-white self-end rounded-tr-sm shadow-md shadow-indigo-600/20" : "bg-white border border-slate-200 text-slate-800 self-start rounded-tl-sm shadow-sm"}`}
+              >
                 {msg.content}
               </div>
             ))}
-            {loading && <div className="text-neutral-400 text-xs self-start italic">Typing...</div>}
+            {loading && (
+              <div className="bg-white border border-slate-200 text-slate-800 self-start rounded-2xl rounded-tl-sm shadow-sm p-3.5 max-w-[85%] flex items-center gap-2">
+                <span className="w-2 h-2 bg-indigo-400 rounded-full animate-bounce"></span>
+                <span
+                  className="w-2 h-2 bg-indigo-400 rounded-full animate-bounce"
+                  style={{ animationDelay: "0.2s" }}
+                ></span>
+                <span
+                  className="w-2 h-2 bg-indigo-400 rounded-full animate-bounce"
+                  style={{ animationDelay: "0.4s" }}
+                ></span>
+              </div>
+            )}
           </div>
 
-          <form onSubmit={sendMessage} className="p-3 bg-white border-t border-neutral-200 flex gap-2">
-            <input 
-              type="text" 
+          <form
+            onSubmit={sendMessage}
+            className="p-4 bg-white border-t border-slate-100 flex gap-2"
+          >
+            <input
+              type="text"
               value={input}
-              onChange={e => setInput(e.target.value)}
-              placeholder="Type your message..."
-              className="flex-1 bg-neutral-100 border-none rounded-md px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-black text-neutral-800"
+              onChange={(e) => setInput(e.target.value)}
+              placeholder="Ask anything..."
+              className="flex-1 bg-slate-50 border border-slate-200 rounded-xl px-4 py-2.5 text-sm focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500 text-slate-900 transition-shadow"
             />
-            <button type="submit" disabled={loading || !input.trim()} className="bg-black text-white px-3 rounded-md text-sm hover:bg-neutral-800 disabled:opacity-50">
-              Send
+            <button
+              type="submit"
+              disabled={loading || !input.trim()}
+              className="bg-indigo-600 text-white p-2.5 rounded-xl text-sm hover:bg-indigo-700 disabled:opacity-50 transition-colors shadow-sm"
+            >
+              <Send className="w-5 h-5" />
             </button>
           </form>
         </div>

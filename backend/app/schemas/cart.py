@@ -6,7 +6,7 @@ from decimal import Decimal
 from app.schemas.product import ProductSchema
 
 class CartItemBase(BaseModel):
-    product_id: UUID
+    variant_id: UUID
     quantity: int = Field(1, ge=1)
 
 class CartItemCreate(CartItemBase):
@@ -19,7 +19,7 @@ class CartItemSchema(CartItemBase):
     id: UUID
     unit_price_snapshot: Decimal
     price_snapshot_at: datetime
-    product: ProductSchema
+    variant: dict # Should ideally be VariantSchema, but keeping simple for now
     
     model_config = ConfigDict(from_attributes=True)
 

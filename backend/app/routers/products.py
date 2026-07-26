@@ -46,6 +46,23 @@ async def get_product(
         raise HTTPException(status_code=404, detail="Product not found")
     return product
 
+@router.get("/{product_id}/recommendations", response_model=List[ProductSchema])
+async def get_recommendations(
+    product_id: str,
+    limit: int = Query(4, le=12),
+    db: AsyncSession = Depends(get_db),
+    merchant: Merchant = Depends(get_current_merchant),
+    _scope = Depends(require_scope("catalog:read"))
+):
+    from uuid import UUID
+    try:
+        product_uuid = UUID(product_id)
+    except ValueError:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="Invalid product ID format")
+        
+    return await ProductService.get_recommendations(db, merchant.id, product_uuid, limit)
+
 category_router = APIRouter(prefix="/categories", tags=["products"])
 
 @category_router.get("", response_model=List[CategorySchema])

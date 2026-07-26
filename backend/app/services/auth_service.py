@@ -7,10 +7,13 @@ from sqlalchemy.future import select
 from sqlalchemy import update
 from fastapi import status
 import uuid
+import httpx
+import logging
 
 from app.config import get_settings
 from app.models.user import User, RefreshToken
 from app.exceptions import DomainException
+from app.services.email_service import EmailService
 
 settings = get_settings()
 
@@ -51,14 +54,52 @@ def create_access_token(data: dict, expires_delta: Optional[timedelta] = None) -
     encoded_jwt = jwt.encode(to_encode, settings.SECRET_KEY, algorithm=ALGORITHM)
     return encoded_jwt
 
-async def create_refresh_token(db: AsyncSession, user_id: uuid.UUID) -> str:
+async def get_location(ip: str) -> str:
+    if not ip or ip in ("127.0.0.1", "::1", "localhost"):
+        return "Local Network"
+    try:
+        async with httpx.AsyncClient() as client:
+            resp = await client.get(f"http://ip-api.com/json/{ip}", timeout=2.0)
+            data = resp.json()
+            if data.get("status") == "success":
+                return f"{data.get('city')}, {data.get('country')}"
+    except Exception as e:
+        logging.getLogger(__name__).warning(f"Failed to fetch IP location: {e}")
+    return "Unknown Location"
+
+async def create_refresh_token(db: AsyncSession, user_id: uuid.UUID, ip_address: Optional[str] = None, user_agent: Optional[str] = None) -> str:
     expires_at = datetime.now(timezone.utc) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS)
     token = str(uuid.uuid4())
+    
+    location = await get_location(ip_address)
+    
+    # Check if new location
+    if location != "Unknown Location" and location != "Local Network":
+        result = await db.execute(
+            select(RefreshToken.id).where(
+                RefreshToken.user_id == user_id,
+                RefreshToken.location == location
+            ).limit(1)
+        )
+        if not result.scalars().first():
+            # New location!
+            user_result = await db.execute(select(User.email).where(User.id == user_id))
+            email = user_result.scalars().first()
+            if email:
+                EmailService.send_new_login_alert(
+                    to_email=email,
+                    ip=ip_address or "Unknown",
+                    location=location,
+                    device=user_agent or "Unknown Device"
+                )
     
     db_token = RefreshToken(
         user_id=user_id,
         token=token,
-        expires_at=expires_at
+        expires_at=expires_at,
+        ip_address=ip_address,
+        location=location,
+        user_agent=user_agent
     )
     db.add(db_token)
     await db.commit()
@@ -84,7 +125,7 @@ async def authenticate_user(db: AsyncSession, merchant_id: uuid.UUID, email: str
         raise InvalidCredentialsError()
     return user
 
-async def rotate_refresh_token(db: AsyncSession, merchant_id: uuid.UUID, old_token_str: str) -> tuple[str, str]:
+async def rotate_refresh_token(db: AsyncSession, merchant_id: uuid.UUID, old_token_str: str, ip_address: Optional[str] = None, user_agent: Optional[str] = None) -> tuple[str, str]:
     result = await db.execute(
         select(RefreshToken)
         .join(User)
@@ -113,7 +154,7 @@ async def rotate_refresh_token(db: AsyncSession, merchant_id: uuid.UUID, old_tok
     access_token = create_access_token(
         data={"sub": str(user.id)}, expires_delta=access_token_expires
     )
-    new_refresh_token = await create_refresh_token(db, user.id)
+    new_refresh_token = await create_refresh_token(db, user.id, ip_address, user_agent)
     
     return access_token, new_refresh_token
 

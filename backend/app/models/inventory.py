@@ -21,11 +21,12 @@ class InventoryItem(Base):
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("gen_random_uuid()"))
     merchant_id = Column(UUID(as_uuid=True), ForeignKey("merchants.id", ondelete="CASCADE"), nullable=False)
-    product_id = Column(UUID(as_uuid=True), ForeignKey("products.id", ondelete="CASCADE"), nullable=False)
+    variant_id = Column(UUID(as_uuid=True), ForeignKey("product_variants.id", ondelete="CASCADE"), nullable=False)
     warehouse_id = Column(UUID(as_uuid=True), ForeignKey("warehouses.id", ondelete="CASCADE"), nullable=False)
     quantity = Column(Integer, default=0, nullable=False)
     reserved_quantity = Column(Integer, default=0, nullable=False)
+    is_test = Column(Boolean, default=False, nullable=False)
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now(), nullable=False)
 
-    product = relationship("Product", back_populates="inventory_items")
+    variant = relationship("ProductVariant", back_populates="inventory_items")
     warehouse = relationship("Warehouse", back_populates="inventory_items")

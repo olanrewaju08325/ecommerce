@@ -16,24 +16,37 @@ from app.services.usage_service import UsageService
 
 settings = get_settings()
 
-oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login")
+oauth2_scheme = OAuth2PasswordBearer(tokenUrl="auth/login", auto_error=False)
+
+async def get_token(request: Request, token: str = Depends(oauth2_scheme)) -> str:
+    cookie_token = request.cookies.get("access_token") or request.cookies.get("admin_token")
+    final_token = token or cookie_token
+    if not final_token:
+        raise UnauthorizedException(detail="Not authenticated")
+    return final_token
 
 class UnauthorizedException(DomainException):
     def __init__(self, detail: str = "Could not validate credentials"):
         super().__init__(
-            type_uri="https://ecommerce.api/errors/unauthorized",
-            title="Unauthorized",
+            code="UNAUTHORIZED",
+            message=detail,
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail=detail
         )
 
 class ForbiddenException(DomainException):
     def __init__(self, detail: str = "Not enough permissions"):
         super().__init__(
-            type_uri="https://ecommerce.api/errors/forbidden",
-            title="Forbidden",
+            code="FORBIDDEN",
+            message=detail,
             status_code=status.HTTP_403_FORBIDDEN,
-            detail=detail
+        )
+
+class PaymentRequiredException(DomainException):
+    def __init__(self, detail: str = "Subscription inactive or payment required"):
+        super().__init__(
+            code="PAYMENT_REQUIRED",
+            message=detail,
+            status_code=status.HTTP_402_PAYMENT_REQUIRED,
         )
 
 async def decode_user_from_token(db: AsyncSession, token: str) -> Optional[User]:
@@ -44,35 +57,26 @@ async def decode_user_from_token(db: AsyncSession, token: str) -> Optional[User]
             return None
     except JWTError:
         return None
-        
+
     result = await db.execute(
         select(User)
         .options(selectinload(User.roles))
-        .where(User.id == user_id_str, User.is_deleted == False)
+        .where(User.id == user_id_str)
     )
     user = result.scalars().first()
-    
+
     if user is None or not user.is_active:
         return None
     return user
 
 async def get_current_user(
-    token: Annotated[str, Depends(oauth2_scheme)],
+    token: Annotated[str, Depends(get_token)],
     db: AsyncSession = Depends(get_db)
 ) -> User:
     user = await decode_user_from_token(db, token)
     if not user:
         raise UnauthorizedException()
     return user
-
-class PaymentRequiredException(DomainException):
-    def __init__(self, detail: str = "Subscription inactive or payment required"):
-        super().__init__(
-            type_uri="https://ecommerce.api/errors/payment-required",
-            title="Payment Required",
-            status_code=status.HTTP_402_PAYMENT_REQUIRED,
-            detail=detail
-        )
 
 async def get_current_merchant(
     request: Request,
@@ -81,45 +85,39 @@ async def get_current_merchant(
     x_api_key: Annotated[str, Header(...)],
     db: AsyncSession = Depends(get_db)
 ) -> Merchant:
-    # 1. Fetch Merchant
     result = await db.execute(
         select(Merchant).where(Merchant.id == x_merchant_id)
     )
     merchant = result.scalars().first()
-    
+
     if not merchant:
         raise UnauthorizedException(detail="Invalid Merchant ID or API Key")
-        
-    # 2. Validate API Key
+
     import hashlib
     hashed_input = hashlib.sha256(x_api_key.encode()).hexdigest()
-    
+
     result = await db.execute(
         select(ApiKey)
         .where(ApiKey.merchant_id == merchant.id, ApiKey.is_active == True)
     )
     keys = result.scalars().all()
-    
+
     current_key: Optional[ApiKey] = None
     for k in keys:
-        if hashed_input == k.key_hashed: 
+        if hashed_input == k.key_hashed:
             current_key = k
             break
-            
+
     if not current_key:
         raise UnauthorizedException(detail="Invalid Merchant ID or API Key")
 
-    # 3. Check Merchant Status (only after key is valid)
     if merchant.status != "active":
         raise PaymentRequiredException()
-        
-    # Optional: You can attach the key scopes to the merchant object or request state
+
     request.state.api_key_scopes = current_key.scopes or []
-        
-    # 3. Check Rate Limit
+
     await UsageService.check_rate_limit(db, merchant)
-    
-    # 4. Log Usage (Background)
+
     background_tasks.add_task(
         UsageService.log_usage,
         merchant_id=merchant.id,
@@ -128,11 +126,19 @@ async def get_current_merchant(
         ip=request.client.host if request.client else None,
         ua=request.headers.get("user-agent")
     )
-    
+
     return merchant
 
 def require_permission(department: str):
+    """
+    Permission checker for admin dashboard routes.
+    - Users with NO roles (fresh signup = owner): full access granted automatically.
+    - Users with roles: must have a matching role department == department or '*'.
+    """
     async def permission_checker(current_user: User = Depends(get_current_user)):
+        # No roles = newly created owner, grant full access
+        if not current_user.roles:
+            return current_user
         for role in current_user.roles:
             if role.department == "*" or role.department == department:
                 return current_user

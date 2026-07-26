@@ -14,6 +14,10 @@ class User(Base):
     hashed_password = Column(String, nullable=False)
     full_name = Column(String, nullable=False)
     is_active = Column(Boolean, default=True, nullable=False)
+    is_superadmin = Column(Boolean, default=False, server_default=sa.text('false'), nullable=False)
+    environment = Column(String, default="live", nullable=False) # live, test
+    store_credit = Column(sa.Numeric(10, 2), default=0.00, server_default=sa.text('0.00'), nullable=False)
+    b2b_tier = Column(String, nullable=True) # None, bronze, silver, gold
     created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     roles = relationship("Role", secondary="user_roles", back_populates="users")
@@ -46,5 +50,9 @@ class RefreshToken(Base):
     token = Column(String, unique=True, index=True, nullable=False)
     expires_at = Column(DateTime(timezone=True), nullable=False)
     revoked = Column(Boolean, default=False, nullable=False)
+    ip_address = Column(String, nullable=True)
+    location = Column(String, nullable=True)
+    user_agent = Column(String, nullable=True)
+    created_at = Column(DateTime(timezone=True), server_default=func.now(), nullable=False)
 
     user = relationship("User", back_populates="refresh_tokens")

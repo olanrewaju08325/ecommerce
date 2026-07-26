@@ -63,7 +63,7 @@ async def add_cart_item(
     _scope = Depends(require_scope("cart:write"))
 ):
     try:
-        await CartService.add_item(db, cart, item_in.product_id, item_in.quantity)
+        await CartService.add_item(db, cart, item_in.variant_id, item_in.quantity)
         if cart.is_guest:
             response.headers["X-Session-Token"] = cart.session_token
     except ValueError as e:
@@ -150,7 +150,15 @@ async def accept_price_changes(
         return {"message": "Cart is empty"}
         
     for item in cart.items:
-        item.unit_price_snapshot = item.product.base_price
+        variant = item.variant
+        expected_price = variant.price_override if variant.price_override is not None else variant.product.base_price
+        
+        if variant.pricing_tiers:
+            applicable_tiers = [t for t in variant.pricing_tiers if item.quantity >= t.min_quantity]
+            if applicable_tiers:
+                expected_price = sorted(applicable_tiers, key=lambda x: x.min_quantity, reverse=True)[0].price
+                
+        item.unit_price_snapshot = expected_price
         
     await db.commit()
     return {"message": "Prices accepted and updated"}

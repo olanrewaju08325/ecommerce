@@ -19,13 +19,15 @@ class CartService:
     ) -> Cart:
         if user_id:
             query = select(Cart).where(Cart.merchant_id == merchant_id, Cart.user_id == user_id).options(
-                selectinload(Cart.items).selectinload(CartItem.product).selectinload(Product.category),
-                selectinload(Cart.items).selectinload(CartItem.product).selectinload(Product.images)
+                selectinload(Cart.items).selectinload(CartItem.variant).selectinload("product").selectinload("category"),
+                selectinload(Cart.items).selectinload(CartItem.variant).selectinload("product").selectinload("images"),
+                selectinload(Cart.items).selectinload(CartItem.variant).selectinload("pricing_tiers")
             )
         elif session_token:
             query = select(Cart).where(Cart.merchant_id == merchant_id, Cart.session_token == session_token).options(
-                selectinload(Cart.items).selectinload(CartItem.product).selectinload(Product.category),
-                selectinload(Cart.items).selectinload(CartItem.product).selectinload(Product.images)
+                selectinload(Cart.items).selectinload(CartItem.variant).selectinload("product").selectinload("category"),
+                selectinload(Cart.items).selectinload(CartItem.variant).selectinload("product").selectinload("images"),
+                selectinload(Cart.items).selectinload(CartItem.variant).selectinload("pricing_tiers")
             )
         else:
             # Create a new guest cart
@@ -52,32 +54,51 @@ class CartService:
         return cart
 
     @staticmethod
-    async def add_item(db: AsyncSession, cart: Cart, product_id: UUID, quantity: int) -> CartItem:
+    async def add_item(db: AsyncSession, cart: Cart, variant_id: UUID, quantity: int) -> CartItem:
         if quantity <= 0:
             raise ValueError("Quantity must be greater than zero")
             
-        # Check if product exists and get price (ensure product belongs to the same merchant)
+        from app.models.product import ProductVariant, ProductPricingTier
+        # Check if variant exists and get price
         result = await db.execute(
-            select(Product).where(Product.id == product_id, Product.merchant_id == cart.merchant_id)
+            select(ProductVariant).options(
+                selectinload(ProductVariant.product),
+                selectinload(ProductVariant.pricing_tiers)
+            ).where(ProductVariant.id == variant_id)
         )
-        product = result.scalars().first()
-        if not product:
-            raise ValueError("Product not found")
+        variant = result.scalars().first()
+        if not variant or variant.product.merchant_id != cart.merchant_id:
+            raise ValueError("Variant not found")
 
         # Check if item already in cart
-        query = select(CartItem).where(CartItem.cart_id == cart.id, CartItem.product_id == product_id)
+        query = select(CartItem).where(CartItem.cart_id == cart.id, CartItem.variant_id == variant_id)
         result = await db.execute(query)
         item = result.scalars().first()
 
+        total_quantity = quantity
         if item:
-            item.quantity += quantity
+            total_quantity = item.quantity + quantity
+            item.quantity = total_quantity
+            
+        # Determine best price using pricing_tiers (Wholesale)
+        unit_price = variant.price_override if variant.price_override is not None else variant.product.base_price
+        
+        # Check tiers descending by min_quantity to apply largest applicable discount
+        if variant.pricing_tiers:
+            applicable_tiers = [t for t in variant.pricing_tiers if total_quantity >= t.min_quantity]
+            if applicable_tiers:
+                best_tier = sorted(applicable_tiers, key=lambda x: x.min_quantity, reverse=True)[0]
+                unit_price = best_tier.price
+
+        if item:
+            item.unit_price_snapshot = unit_price
         else:
             item = CartItem(
                 merchant_id=cart.merchant_id,
                 cart_id=cart.id,
-                product_id=product_id,
+                variant_id=variant_id,
                 quantity=quantity,
-                unit_price_snapshot=product.base_price
+                unit_price_snapshot=unit_price
             )
             db.add(item)
         
@@ -103,7 +124,7 @@ class CartService:
 
         for guest_item in guest_cart.items:
             # Add or update item in user cart
-            await CartService.add_item(db, user_cart, guest_item.product_id, guest_item.quantity)
+            await CartService.add_item(db, user_cart, guest_item.variant_id, guest_item.quantity)
 
         # Delete guest cart
         await db.delete(guest_cart)
@@ -113,12 +134,20 @@ class CartService:
     async def get_price_changes(db: AsyncSession, cart: Cart) -> List[PriceChangeWarning]:
         warnings = []
         for item in cart.items:
-            if item.unit_price_snapshot != item.product.base_price:
+            variant = item.variant
+            expected_price = variant.price_override if variant.price_override is not None else variant.product.base_price
+            
+            if variant.pricing_tiers:
+                applicable_tiers = [t for t in variant.pricing_tiers if item.quantity >= t.min_quantity]
+                if applicable_tiers:
+                    expected_price = sorted(applicable_tiers, key=lambda x: x.min_quantity, reverse=True)[0].price
+            
+            if item.unit_price_snapshot != expected_price:
                 warnings.append(PriceChangeWarning(
-                    product_id=item.product_id,
-                    product_name=item.product.name,
+                    product_id=variant.product_id,
+                    product_name=variant.product.name,
                     old_price=item.unit_price_snapshot,
-                    new_price=item.product.base_price
+                    new_price=expected_price
                 ))
         return warnings
 

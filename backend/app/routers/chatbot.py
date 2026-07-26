@@ -24,7 +24,7 @@ async def chat_with_bot(request: ChatRequest):
                 {"role": "system", "content": system_prompt},
                 {"role": "user", "content": request.message}
             ],
-            model="mixtral-8x7b-32768",
+            model="llama-3.3-70b-versatile",
         )
         return {"response": chat_completion.choices[0].message.content}
     except Exception as e:

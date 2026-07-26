@@ -1,7 +1,7 @@
-from fastapi import APIRouter, Depends, status, HTTPException
+from fastapi import APIRouter, Depends, status, HTTPException, Header
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 from sqlalchemy import select
 
@@ -12,6 +12,7 @@ from app.dependencies import get_current_user, get_current_merchant, require_sco
 from app.models.merchant import Merchant
 from app.models.user import User
 from app.models.order import Order, OrderItem
+from app.models.idempotency import IdempotencyKey
 from app.services.inventory_service import InventoryService
 from app.routers.cart import get_cart_from_request
 
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/orders", tags=["orders"])
 @router.post("/checkout", status_code=status.HTTP_201_CREATED)
 async def checkout(
     checkout_in: CheckoutSchema,
+    idempotency_key: Optional[str] = Header(None, alias="Idempotency-Key"),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_user),
     merchant: Merchant = Depends(get_current_merchant),
@@ -29,8 +31,17 @@ async def checkout(
     if current_user.merchant_id != merchant.id:
         raise HTTPException(status_code=403, detail="User does not belong to this merchant")
         
+    if idempotency_key:
+        result = await db.execute(select(IdempotencyKey).where(IdempotencyKey.key == idempotency_key))
+        if result.scalars().first():
+            raise HTTPException(status_code=409, detail="Request already processed (idempotency key collision)")
+
     try:
-        return await CheckoutService.initiate_checkout(db, merchant.id, current_user, cart, checkout_in)
+        order = await CheckoutService.initiate_checkout(db, merchant.id, current_user, cart, checkout_in)
+        if idempotency_key:
+            db.add(IdempotencyKey(key=idempotency_key))
+            await db.commit()
+        return order
     except Exception as e:
         raise e
 

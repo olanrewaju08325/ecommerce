@@ -35,6 +35,63 @@ class CheckoutService:
 
         # 3. Create Order
         total_amount = sum(item.quantity * item.unit_price_snapshot for item in cart.items)
+        
+        # --- Discount Code Logic ---
+        coupon_id = None
+        if hasattr(checkout_in, 'coupon_code') and checkout_in.coupon_code:
+            from app.models.discount import DiscountCode
+            from datetime import datetime, timezone
+            from fastapi import HTTPException
+            
+            result = await db.execute(
+                select(DiscountCode).where(
+                    DiscountCode.merchant_id == merchant_id,
+                    DiscountCode.code == checkout_in.coupon_code.upper().strip()
+                )
+            )
+            coupon = result.scalars().first()
+            if not coupon or not coupon.is_active:
+                raise HTTPException(status_code=400, detail="Invalid or inactive coupon code")
+            if coupon.expires_at and coupon.expires_at < datetime.now(timezone.utc):
+                raise HTTPException(status_code=400, detail="Coupon code has expired")
+            if coupon.usage_limit and coupon.times_used >= coupon.usage_limit:
+                raise HTTPException(status_code=400, detail="Coupon usage limit reached")
+            if coupon.min_order_value and total_amount < coupon.min_order_value:
+                raise HTTPException(status_code=400, detail=f"Minimum order value of {coupon.min_order_value} required for this coupon")
+            
+            if coupon.discount_type == "percentage":
+                discount = (total_amount * coupon.discount_value) / 100
+                total_amount -= discount
+            elif coupon.discount_type == "fixed_amount":
+                total_amount -= coupon.discount_value
+            elif coupon.discount_type == "bogo":
+                bogo_discount = 0
+                for item in cart.items:
+                    sets = item.quantity // (coupon.bogo_buy_qty + coupon.bogo_get_qty)
+                    free_items = sets * coupon.bogo_get_qty
+                    remainder = item.quantity % (coupon.bogo_buy_qty + coupon.bogo_get_qty)
+                    if remainder > coupon.bogo_buy_qty:
+                        free_items += (remainder - coupon.bogo_buy_qty)
+                    bogo_discount += free_items * item.unit_price_snapshot
+                total_amount -= bogo_discount
+            
+            if total_amount < 0:
+                total_amount = 0
+                
+            coupon.times_used += 1
+            coupon_id = coupon.id
+        # ---------------------------
+
+        # --- Store Credit Logic ---
+        if user.store_credit and user.store_credit > 0 and total_amount > 0:
+            if user.store_credit >= total_amount:
+                user.store_credit -= total_amount
+                total_amount = 0
+            else:
+                total_amount -= user.store_credit
+                user.store_credit = 0
+        # --------------------------
+
         order_reference = str(uuid.uuid4())
         
         new_order = Order(
@@ -43,7 +100,8 @@ class CheckoutService:
             total_amount=total_amount,
             shipping_address=checkout_in.shipping_address,
             payment_reference=order_reference,
-            status="pending"
+            coupon_id=coupon_id,
+            status="paid" if total_amount == 0 else "pending"
         )
         db.add(new_order)
         await db.flush() # Get order ID
@@ -78,6 +136,17 @@ class CheckoutService:
             )
             
         bank_details = merchant.bank_details
+
+        if total_amount == 0:
+            # Fully paid via store credit or discounts
+            await db.commit()
+            return {
+                "order_id": str(new_order.id),
+                "payment_instructions": "Fully paid using store credit or discount. No further action needed.",
+                "bank_details": None,
+                "reference": order_reference,
+                "total_amount": float(total_amount)
+            }
 
         amount_kobo = int(total_amount * 100)
         payment_data = await PaymentService.initialize_transaction(
